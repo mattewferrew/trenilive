@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dov'è il Treno?</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: #0b0d12; color: #f3f5f7;
+      padding: 20px 14px 40px; display: flex; justify-content: center;
+    }
+    .wrap { width: 100%; max-width: 460px; }
+    .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    h1 { font-size: 1.3rem; }
+    .pill {
+      font-size: 0.72rem; padding: 4px 10px; border-radius: 999px;
+      background: rgba(34,197,94,.16); color: #4ade80; font-weight: 700;
+    }
+    .tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+    .tab {
+      flex: 1; padding: 9px; border-radius: 9px; border: 1px solid #283244;
+      background: #141923; color: #94a3b8; font-weight: 700; font-size: 0.85rem; cursor: pointer;
+    }
+    .tab.active { background: #1e293b; color: #fff; border-color: #3b82f6; }
+    .search { display: flex; gap: 8px; margin-bottom: 10px; }
+    .route-form { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+    .route-form button { grid-column: 1 / -1; padding: 12px; }
+    input {
+      width: 100%; padding: 12px 13px; border-radius: 10px;
+      border: 1px solid #283244; background: #141923; color: #fff; font-size: 0.96rem;
+    }
+    button {
+      padding: 0 18px; border-radius: 10px; border: 0;
+      background: #3b82f6; color: #fff; font-weight: 700; cursor: pointer;
+    }
+    .list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+    .sol {
+      text-align: left; background: #141923; border: 1px solid #252e3f;
+      border-radius: 11px; padding: 12px 14px; color: #f3f5f7;
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    }
+    .sol:hover { border-color: #3b82f6; }
+    .sol-main { font-weight: 800; font-size: 0.98rem; }
+    .sol-sub { color: #94a3b8; font-size: 0.8rem; margin-top: 2px; }
+    .card {
+      background: #141923; border: 1px solid #252e3f;
+      border-radius: 14px; padding: 18px;
+    }
+    .head { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+    .title { font-weight: 800; font-size: 1.15rem; }
+    .route { color: #94a3b8; font-size: 0.85rem; }
+    .badge { padding: 5px 10px; border-radius: 8px; font-weight: 800; font-size: 0.82rem; white-space: nowrap; }
+    .ok { background: rgba(34,197,94,.18); color: #4ade80; }
+    .warn { background: rgba(245,158,11,.18); color: #fbbf24; }
+    .bad { background: rgba(239,68,68,.18); color: #f87171; }
+    .box {
+      background: #0f131b; border: 1px solid #222b3a;
+      border-radius: 11px; padding: 14px; margin-bottom: 12px;
+    }
+    .lbl { font-size: 0.72rem; text-transform: uppercase; color: #94a3b8; margin-bottom: 4px; }
+    .big { font-size: 1.2rem; font-weight: 800; line-height: 1.25; }
+    .sub { font-size: 0.88rem; color: #cbd5e1; margin-top: 4px; }
+    .next-box {
+      background: rgba(59,130,246,.12); border: 1px solid rgba(59,130,246,.35);
+      border-radius: 11px; padding: 14px; margin-bottom: 12px;
+    }
+    .next-name { font-size: 1.2rem; font-weight: 800; color: #93c5fd; }
+    .next-meta { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 0.9rem; flex-wrap: wrap; }
+    .boarding-note {
+      margin-top: 10px; padding-top: 10px;
+      border-top: 1px solid rgba(147,197,253,.22);
+      font-size: 0.88rem; color: #e2e8f0;
+    }
+    .anom-note {
+      margin-bottom: 12px; padding: 10px 12px; border-radius: 10px;
+      background: rgba(245,158,11,.14); border: 1px solid rgba(245,158,11,.4);
+      color: #fde68a; font-size: 0.84rem;
+    }
+    .stops-box {
+      margin-top: 12px; padding-top: 12px;
+      border-top: 1px solid #252e3f;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .stop-row {
+      background: #0f131b; border: 1px solid #222b3a;
+      border-radius: 10px; padding: 10px 12px;
+    }
+    .stop-row.done { opacity: 0.72; }
+    .stop-top { display: flex; justify-content: space-between; gap: 8px; font-size: 0.9rem; font-weight: 700; }
+    .stop-times { color: #cbd5e1; font-size: 0.79rem; margin-top: 4px; display: flex; flex-wrap: wrap; gap: 8px; }
+    .foot { display: flex; justify-content: space-between; align-items: center; color: #94a3b8; font-size: 0.8rem; gap: 8px; }
+    .foot-actions { display: flex; gap: 6px; }
+    .ghost { background: transparent; border: 1px solid #283244; padding: 6px 10px; font-size: 0.78rem; }
+    .err {
+      background: rgba(239,68,68,.15); border: 1px solid rgba(239,68,68,.4);
+      color: #fca5a5; padding: 12px; border-radius: 10px; margin-bottom: 12px;
+    }
+    .ad-slot {
+      margin-top: 14px; padding: 10px 12px; border-radius: 10px;
+      border: 1px dashed #2b364a; background: #10151f;
+      color: #64748b; font-size: 0.74rem; text-align: center;
+      min-height: 54px; display: flex; align-items: center; justify-content: center;
+    }
+    .disclaimer {
+      margin-top: 10px; color: #64748b; font-size: 0.72rem; line-height: 1.45;
+    }
+    .hide { display: none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <h1>Dov'è il Treno?</h1>
+      <span id="pill" class="pill">Live API</span>
+    </div>
+
+    <div class="tabs">
+      <button id="tabNum" class="tab active" type="button">Numero treno</button>
+      <button id="tabRoute" class="tab" type="button">Da → A</button>
+    </div>
+
+    <form id="form" class="search">
+      <input id="num" type="text" placeholder="Numero treno (es. 55)" autocomplete="off" />
+      <button id="btn" type="submit">Cerca</button>
+    </form>
+
+    <form id="routeForm" class="route-form hide">
+      <input id="da" list="dlDa" type="text" placeholder="Partenza (es. Savona)" autocomplete="off" />
+      <input id="a" list="dlA" type="text" placeholder="Arrivo (es. Ventimiglia)" autocomplete="off" />
+      <datalist id="dlDa"></datalist>
+      <datalist id="dlA"></datalist>
+      <button id="btnRoute" type="submit">Trova treno</button>
+    </form>
+
+    <div id="solutions" class="list hide"></div>
+    <div id="err" class="err hide"></div>
+
+    <div id="card" class="card hide">
+      <div class="head">
+        <div>
+          <div id="title" class="title">--</div>
+          <div id="route" class="route">--</div>
+        </div>
+        <div id="badge" class="badge ok">In orario</div>
+      </div>
+
+      <div class="box">
+        <div class="lbl">Dov'è ora</div>
+        <div id="where" class="big">--</div>
+        <div id="whereSub" class="sub">--</div>
+      </div>
+
+      <div class="next-box">
+        <div class="lbl" style="color:#93c5fd;">Prossima fermata</div>
+        <div id="nextName" class="next-name">--</div>
+        <div class="next-meta">
+          <span id="nextTime">Programmato --:-- · Previsto --:--</span>
+          <span id="nextBin">Binario: -</span>
+        </div>
+        <div id="boardingNote" class="boarding-note hide"></div>
+      </div>
+
+      <div id="anomNote" class="anom-note hide"></div>
+
+      <div class="foot">
+        <span id="upd">Segnale: --:--</span>
+        <div class="foot-actions">
+          <button id="toggleStops" class="ghost" type="button">Fermate</button>
+          <button id="reload" class="ghost" type="button">Aggiorna</button>
+        </div>
+      </div>
+
+      <div id="stopsBox" class="stops-box hide"></div>
+    </div>
+
+    <div id="adSlot" class="ad-slot" aria-label="Spazio pubblicitario"></div>
+
+    <p class="disclaimer">
+      Disclaimer: servizio amatoriale e non ufficiale basato su dati pubblici di terze parti (es. ViaggiaTreno).
+      Orari previsti, binari, ritardi e stati possono essere incompleti, in ritardo di aggiornamento o errati:
+      verifica sempre i tabelloni ufficiali in stazione prima di salire. Nessuna garanzia di continuità o responsabilità per coincidenze perse.
+    </p>
+  </div>
+
+  <script>
+    const API = location.origin.startsWith('http') ? location.origin : 'http://localhost:3000';
+    const el = (id) => document.getElementById(id);
+    const stationCodes = { da: '', a: '' };
+    let selectedDepartureStation = '';
+    let current = '';
+    let timer = null;
+    let reqSeq = 0;
+    let lastData = null;
+    let stopsOpen = false;
+
+    function esc(v) {
+      return String(v ?? '')
+        .replace(/&/g, '&')
+        .replace(/</g, '<')
+        .replace(/>/g, '>')
+        .replace(/"/g, '"');
+    }
+
+    function clearResults() {
+      clearInterval(timer);
+      timer = null;
+      lastData = null;
+      stopsOpen = false;
+      el('toggleStops').textContent = 'Fermate';
+      el('stopsBox').innerHTML = '';
+      el('stopsBox').classList.add('hide');
+      el('solutions').innerHTML = '';
+      el('solutions').classList.add('hide');
+      el('err').textContent = '';
+      el('err').classList.add('hide');
+      el('card').classList.add('hide');
+      el('boardingNote').textContent = '';
+      el('boardingNote').classList.add('hide');
+      el('anomNote').textContent = '';
+      el('anomNote').classList.add('hide');
+    }
+
+    function fmtOra(val) {
+      const ms = Number(val);
+      if (!Number.isFinite(ms) || ms <= 1e9) return '--:--';
+      return new Date(ms).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function formatPointName(raw) {
+      const s = String(raw || '').trim();
+      if (!s) return { label: 'Non ancora rilevato', isTech: false };
+      const upper = s.toUpperCase();
+      if (upper.startsWith('POSTO COMUNICAZIONE ')) {
+        return { label: `Punto di linea: ${s.slice('POSTO COMUNICAZIONE '.length).trim()}`, isTech: true };
+      }
+      if (upper.startsWith('PC ') || upper.startsWith('PM ') || upper.startsWith('BIVIO ')) {
+        return { label: `Punto di linea: ${s}`, isTech: true };
+      }
+      return { label: s, isTech: false };
+    }
+
+    function calcStopEstimate(stop, ritApi) {
+      const progMs = Number(stop?.programmata);
+      const prevRaw = Number(stop?.partenzaPrevista || stop?.arrivoPrevisto);
+      const hasProg = Number.isFinite(progMs) && progMs > 1e9;
+      const hasPrev = Number.isFinite(prevRaw) && prevRaw > 1e9;
+      const ritMin = Number.isFinite(Number(ritApi)) ? Number(ritApi) : 0;
+      const estMs = hasPrev ? prevRaw : (hasProg ? progMs + ritMin * 60000 : null);
+      return { hasProg, progMs, estMs };
+    }
+
+    function isStopDone(f) {
+      return Boolean(f?.completata || f?.partenzaEffettiva || f?.arrivoEffettivo);
+    }
+
+    function renderStops(d) {
+      const box = el('stopsBox');
+      const fermate = Array.isArray(d?.fermate) ? d.fermate : [];
+      if (fermate.length === 0) {
+        box.innerHTML = '<div class="stop-row"><div class="stop-times">Nessuna fermata disponibile.</div></div>';
+        return;
+      }
+
+      const rit = Number(d.ritardo || 0);
+      box.innerHTML = fermate.map((f) => {
+        const done = isStopDone(f);
+        const est = calcStopEstimate(f, rit);
+        const progStr = est.hasProg ? fmtOra(est.progMs) : '--:--';
+        const prevStr = est.estMs ? fmtOra(est.estMs) : '--:--';
+        const effMs = Number(f?.partenzaEffettiva || f?.arrivoEffettivo);
+        const effStr = (Number.isFinite(effMs) && effMs > 1e9) ? fmtOra(effMs) : '--:--';
+        const bin = esc(f.binarioReale || f.binarioPrevisto || '-');
+        const stato = done ? 'Completata' : 'Da fare';
+
+        return `
+          <div class="stop-row ${done ? 'done' : ''}">
+            <div class="stop-top">
+              <span>${esc(f.stazione || '-')}</span>
+              <span>${stato} · Bin. ${bin}</span>
+            </div>
+            <div class="stop-times">
+              <span>Programmato ${progStr}</span>
+              <span>Previsto ${prevStr}</span>
+              <span>Effettivo ${effStr}</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function showErr(msg) {
+      clearResults();
+      el('err').textContent = msg;
+      el('err').classList.remove('hide');
+    }
+
+    function render(d) {
+      lastData = d;
+      el('err').classList.add('hide');
+      el('card').classList.remove('hide');
+
+      const rit = Number(d.ritardo || 0);
+      const badge = el('badge');
+      badge.className = 'badge ' + (rit <= 0 ? 'ok' : rit <= 10 ? 'warn' : 'bad');
+      badge.textContent = rit === 0 ? 'In orario' : rit > 0 ? `+${rit} min rit` : `${Math.abs(rit)} min anticipo`;
+
+      el('title').textContent = d.categoria || `Treno ${d.numero || ''}`;
+      el('route').textContent = `${d.origine || '?'} → ${d.destinazione || '?'}`;
+
+      const hasRil = d.ultimoRilevamento && d.ultimoRilevamento !== '--:--';
+      const ultNorm = String(d.ultimaStazione || '').trim().toLowerCase();
+      const hasUlt = Boolean(ultNorm) && ultNorm !== 'non ancora rilevato' && ultNorm !== '--';
+      const point = formatPointName(d.ultimaStazione);
+
+      if (!hasUlt && !hasRil) {
+        el('where').textContent = 'Non ancora partito';
+        el('whereSub').textContent = 'Nessun rilevamento';
+      } else if (!hasUlt && hasRil) {
+        el('where').textContent = 'Non ancora partito';
+        el('whereSub').textContent = `Ultimo segnale alle ${d.ultimoRilevamento}`;
+      } else if (point.isTech) {
+        el('where').textContent = point.label;
+        el('whereSub').textContent = hasRil ? `Segnale alle ${d.ultimoRilevamento}` : 'Passaggio tecnico';
+      } else {
+        const verb = d.stato === 'In stazione' ? 'Fermo a' : 'Passato da';
+        el('where').textContent = `${verb} ${point.label}`;
+        el('whereSub').textContent = hasRil ? `Segnale alle ${d.ultimoRilevamento}` : 'Ultimo rilevamento';
+      }
+
+      const fermate = Array.isArray(d.fermate) ? d.fermate : [];
+      const next = fermate.find((f) => !isStopDone(f));
+      const noteEl = el('boardingNote');
+      noteEl.classList.add('hide');
+
+      if (next) {
+        el('nextName').textContent = next.stazione || '-';
+
+        const est = calcStopEstimate(next, rit);
+        const progStr = est.hasProg ? fmtOra(est.progMs) : '--:--';
+        const prevStr = est.estMs ? fmtOra(est.estMs) : '--:--';
+        el('nextTime').textContent = `Programmato ${progStr} · Previsto ${prevStr}`;
+
+        el('nextBin').textContent = next.binarioReale
+          ? `Binario: ${next.binarioReale}`
+          : next.binarioPrevisto
+            ? `Bin. prev.: ${next.binarioPrevisto}`
+            : 'Binario: -';
+
+        const depTarget = selectedDepartureStation.trim().toLowerCase();
+        const nextNameNorm = String(next.stazione || '').trim().toLowerCase();
+        if (depTarget && nextNameNorm && !nextNameNorm.includes(depTarget) && !depTarget.includes(nextNameNorm)) {
+          const depStop = fermate.find((f) => {
+            if (isStopDone(f)) return false;
+            const st = String(f.stazione || '').trim().toLowerCase();
+            return st.includes(depTarget) || depTarget.includes(st);
+          });
+          if (depStop) {
+            const depEst = calcStopEstimate(depStop, rit);
+            const progDep = depEst.hasProg ? fmtOra(depEst.progMs) : '--:--';
+            const prevDep = depEst.estMs ? fmtOra(depEst.estMs) : progDep;
+            noteEl.textContent = `Arrivo a ${depStop.stazione}: Programmato ${progDep} · Previsto ${prevDep}`;
+            noteEl.classList.remove('hide');
+          }
+        }
+      } else {
+        el('nextName').textContent = 'Capolinea';
+        el('nextTime').textContent = 'Corsa terminata';
+        el('nextBin').textContent = 'Binario: -';
+      }
+
+      const anomEl = el('anomNote');
+      if (Array.isArray(d.anomalie) && d.anomalie.length > 0) {
+        anomEl.textContent = `⚠ ${d.anomalie.join(' · ')}`;
+        anomEl.classList.remove('hide');
+      } else {
+        anomEl.classList.add('hide');
+      }
+
+      el('upd').textContent = `Segnale: ${d.ultimoRilevamento || '--:--'}`;
+
+      if (stopsOpen) {
+        renderStops(d);
+        el('stopsBox').classList.remove('hide');
+      }
+    }
+
+    function startAutoRefresh() {
+      clearInterval(timer);
+      timer = setInterval(() => {
+        if (current && document.visibilityState === 'visible') {
+          load(current, { keepPrevious: true });
+        }
+      }, 20000);
+    }
+
+    async function load(num, { keepPrevious = false } = {}) {
+      const clean = String(num || '').trim();
+      if (!clean) return;
+      const seq = ++reqSeq;
+      current = clean;
+      el('num').value = clean;
+      if (!keepPrevious) clearResults();
+      el('btn').disabled = true;
+      try {
+        const res = await fetch(`${API}/api/treno/${encodeURIComponent(clean)}?t=${Date.now()}`);
+        const data = await res.json();
+        if (seq !== reqSeq) return;
+        if (!res.ok) return showErr(data.error || 'Treno non trovato.');
+        el('pill').textContent = 'Live API';
+        render(data);
+        startAutoRefresh();
+      } catch (e) {
+        if (seq !== reqSeq) return;
+        el('pill').textContent = 'API Offline';
+        showErr(`Errore connessione a ${API}: ${e.message}`);
+      } finally {
+        if (seq === reqSeq) el('btn').disabled = false;
+      }
+    }
+
+    async function attachStationAutocomplete(inputId, listId, key) {
+      let lastItems = [];
+      el(inputId).addEventListener('input', async () => {
+        const q = el(inputId).value.trim();
+        stationCodes[key] = '';
+        if (q.length < 2) return;
+        try {
+          const res = await fetch(`${API}/api/stazioni/${encodeURIComponent(q)}`);
+          lastItems = await res.json();
+          el(listId).innerHTML = lastItems.map((s) => `<option value="${esc(s.nome)}"></option>`).join('');
+          const exact = lastItems.find((s) => s.nome.toLowerCase() === q.toLowerCase());
+          if (exact) stationCodes[key] = exact.codice;
+        } catch {}
+      });
+      el(inputId).addEventListener('change', () => {
+        const q = el(inputId).value.trim().toLowerCase();
+        const found = lastItems.find((s) => s.nome.toLowerCase() === q);
+        stationCodes[key] = found ? found.codice : '';
+      });
+    }
+
+    function renderSolutions(treni, fallbackDa) {
+      const box = el('solutions');
+      clearResults();
+      if (!Array.isArray(treni) || treni.length === 0) {
+        return showErr('Nessun treno trovato per questa tratta ora.');
+      }
+      box.classList.remove('hide');
+      box.innerHTML = treni.map((t) => {
+        const rit = Number(t.ritardo || 0);
+        const ritTxt = rit > 0 ? `+${rit} min rit` : rit < 0 ? `${Math.abs(rit)} min anticipo` : 'In orario';
+        const cls = rit <= 0 ? 'ok' : rit <= 10 ? 'warn' : 'bad';
+        const orig = /^S\d+$/i.test(String(t.origine || '').trim()) ? fallbackDa : (t.origine || fallbackDa);
+        const extraState = t.nonPartito
+          ? ' · Non partito'
+          : t.mancatoRilevamento
+            ? ' · Mancato rilevamento'
+            : '';
+        return `
+          <button class="sol" type="button" data-num="${esc(t.numero)}">
+            <div>
+              <div class="sol-main">${esc(t.categoria)} ${esc(t.numero)}</div>
+              <div class="sol-sub">${t.partenza ? `Partenza ${esc(t.partenza)} · ` : ''}${esc(orig)} → ${esc(t.destinazione)}${esc(extraState)}</div>
+            </div>
+            <span class="badge ${cls}">${ritTxt}</span>
+          </button>
+        `;
+      }).join('');
+
+      box.querySelectorAll('.sol').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          el('tabNum').click();
+          load(btn.dataset.num);
+        });
+      });
+    }
+
+    el('tabNum').addEventListener('click', () => {
+      el('tabNum').classList.add('active');
+      el('tabRoute').classList.remove('active');
+      el('form').classList.remove('hide');
+      el('routeForm').classList.add('hide');
+    });
+
+    el('tabRoute').addEventListener('click', () => {
+      el('tabRoute').classList.add('active');
+      el('tabNum').classList.remove('active');
+      el('routeForm').classList.remove('hide');
+      el('form').classList.add('hide');
+    });
+
+    el('routeForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const daName = el('da').value.trim();
+      const aName = el('a').value.trim();
+      if (!daName || !aName) return showErr('Inserisci partenza e arrivo.');
+
+      const seq = ++reqSeq;
+      current = '';
+      selectedDepartureStation = daName;
+      clearResults();
+      el('btnRoute').disabled = true;
+      try {
+        const daParam = stationCodes.da || daName;
+        const url = `${API}/api/soluzioni?da=${encodeURIComponent(daParam)}&daNome=${encodeURIComponent(daName)}&a=${encodeURIComponent(aName)}`;
+        const res = await fetch(url);
+        const data = await res.json();
+        if (seq !== reqSeq) return;
+        if (!res.ok) return showErr(data.error || 'Errore ricerca tratta.');
+        renderSolutions(data.treni, daName);
+      } catch (err) {
+        if (seq !== reqSeq) return;
+        showErr(`Errore connessione a ${API}: ${err.message}`);
+      } finally {
+        if (seq === reqSeq) el('btnRoute').disabled = false;
+      }
+    });
+
+    attachStationAutocomplete('da', 'dlDa', 'da');
+    attachStationAutocomplete('a', 'dlA', 'a');
+
+    el('form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      selectedDepartureStation = '';
+      load(el('num').value);
+    });
+    el('toggleStops').addEventListener('click', () => {
+      if (!lastData) return;
+      stopsOpen = !stopsOpen;
+      if (stopsOpen) {
+        renderStops(lastData);
+        el('stopsBox').classList.remove('hide');
+        el('toggleStops').textContent = 'Nascondi fermate';
+      } else {
+        el('stopsBox').classList.add('hide');
+        el('toggleStops').textContent = 'Fermate';
+      }
+    });
+    el('reload').addEventListener('click', () => { if (current) load(current, { keepPrevious: true }); });
+  </script>
+</body>
+</html>
