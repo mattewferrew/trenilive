@@ -76,11 +76,74 @@ function toMs(val, refDate) {
   return Number.isNaN(d.getTime()) ? null : d.getTime();
 }
 
+const STOP_WORDS = new Set([
+  'DI', 'DE', 'DEL', 'DELLA', 'DELLE', 'DEI', 'DEGLI', 'DEG',
+  'DA', 'A', 'IN', 'E', 'S', 'SAN', 'SANTA', 'SANTO', 'SANTI',
+  'FS', 'STAZIONE', 'SCALO', 'BIVIO'
+]);
+
+const GENERIC_SUFFIXES = new Set([
+  'CENTRALE', 'C', 'PORTA', 'NUOVA', 'GARIBALDI', 'LAGO', 'MARE',
+  'TERME', 'AV', 'MEDIOPADANA', 'SMN', 'PN', 'PG', 'TB', 'BO', 'FI'
+]);
+
 function normalizeStationName(name) {
   return String(name || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
     .toUpperCase()
+    .replace(/['’`´.-]+/g, ' ')
+    .replace(/[^A-Z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function stationTokens(name) {
+  return normalizeStationName(name)
+    .split(' ')
+    .filter((t) => t.length > 1 && !STOP_WORDS.has(t));
+}
+
+function coreTokens(name) {
+  const toks = stationTokens(name);
+  const filtered = toks.filter((t) => !GENERIC_SUFFIXES.has(t));
+  return filtered.length > 0 ? filtered : toks;
+}
+
+function scoreStationCandidate(query, candidateName) {
+  const qNorm = normalizeStationName(query);
+  const cNorm = normalizeStationName(candidateName);
+  if (!qNorm || !cNorm) return -1;
+  if (qNorm === cNorm) return 100;
+  if (cNorm.startsWith(qNorm + ' ')) return 90;
+  if (cNorm.includes(qNorm)) return 80;
+
+  const qCore = coreTokens(query);
+  const cTokens = new Set(stationTokens(candidateName));
+  if (qCore.length === 0 || cTokens.size === 0) return 0;
+
+  const hits = qCore.filter((t) => cTokens.has(t)).length;
+  if (hits === qCore.length) return 70 + hits;
+  if (hits > 0) return 40 + hits * 10;
+  return 0;
+}
+
+function stationsMatch(a, b) {
+  const na = normalizeStationName(a);
+  const nb = normalizeStationName(b);
+  if (!na || !nb) return false;
+  if (na === nb || na.includes(nb) || nb.includes(na)) return true;
+
+  const ta = coreTokens(a);
+  const tb = coreTokens(b);
+  if (ta.length === 0 || tb.length === 0) return false;
+
+  const shorter = ta.length <= tb.length ? ta : tb;
+  const longerSet = new Set(ta.length <= tb.length ? tb : ta);
+  const hits = shorter.filter((tok) => longerSet.has(tok)).length;
+
+  if (shorter.length === 1) return longerSet.has(shorter[0]);
+  return hits === shorter.length || hits >= 2;
 }
 
 function isStationCode(val) {
@@ -107,22 +170,85 @@ function formatRomeOffset(date) {
   return `${sign}${hours}${mins}`;
 }
 
-async function resolveStationCode(input) {
+function buildSearchQueries(input) {
   const clean = String(input || '').trim();
-  if (/^S\d+/i.test(clean)) return clean.toUpperCase();
+  const norm = normalizeStationName(clean);
+  const core = coreTokens(clean);
+  const queries = [];
+  const add = (q) => {
+    const t = String(q || '').trim();
+    if (t.length >= 2 && !queries.some((x) => normalizeStationName(x) === normalizeStationName(t))) {
+      queries.push(t);
+    }
+  };
 
-  const cacheKey = `st_code:${normalizeStationName(clean)}`;
+  add(clean);
+  if (norm && norm !== clean.toUpperCase()) add(norm);
+  if (core.length > 0) add(core.join(' '));
+  if (core.length > 1) add(core[0]);
+  if (core.length >= 2) add(`${core[0]} ${core[1]}`);
+  return queries;
+}
+
+async function queryAutocompleteCandidates(query) {
+  const cacheKey = `st_list:${normalizeStationName(query)}`;
   const cached = getCache(cacheKey);
   if (cached) return cached;
 
-  const r = await vtFetch(`${VT_BASE}/autocompletaStazione/${encodeURIComponent(clean)}`);
-  if (!r.ok) return null;
+  const r = await vtFetch(`${VT_BASE}/autocompletaStazione/${encodeURIComponent(query)}`);
+  if (!r.ok) return [];
   const txt = await r.text();
-  const first = txt.trim().split('\n')[0] || '';
-  const [, code] = first.split('|');
-  const out = code ? code.trim() : null;
-  if (out) setCache(cacheKey, out, 10 * 60 * 1000);
-  return out;
+  const items = txt
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => {
+      const [nome, codice] = line.split('|');
+      return { nome: (nome || '').trim(), codice: (codice || '').trim() };
+    })
+    .filter((x) => x.nome && x.codice);
+
+  setCache(cacheKey, items, 10 * 60 * 1000);
+  return items;
+}
+
+async function collectCandidateStationCodes(inputs, limitPerInput = 5) {
+  const codes = [];
+  const seen = new Set();
+  const addCode = (c) => {
+    const up = String(c || '').trim().toUpperCase();
+    if (/^S\d+$/i.test(up) && !seen.has(up)) {
+      seen.add(up);
+      codes.push(up);
+    }
+  };
+
+  for (const raw of inputs) {
+    const clean = String(raw || '').trim();
+    if (!clean) continue;
+    if (/^S\d+/i.test(clean)) {
+      addCode(clean);
+      continue;
+    }
+
+    const queries = buildSearchQueries(clean);
+    const byCode = new Map();
+    for (const q of queries) {
+      const items = await queryAutocompleteCandidates(q);
+      for (const it of items) {
+        if (!byCode.has(it.codice)) byCode.set(it.codice, it);
+      }
+    }
+
+    const ranked = Array.from(byCode.values()).sort(
+      (a, b) => scoreStationCandidate(clean, b.nome) - scoreStationCandidate(clean, a.nome)
+    );
+    for (const it of ranked.slice(0, limitPerInput)) {
+      addCode(it.codice);
+    }
+  }
+
+  return codes;
 }
 
 async function fetchAndamento(numero, codiceStazione, timestamp) {
@@ -183,10 +309,7 @@ function findLastStationIndex(fermate, rawLastName) {
   const exactIdx = fermate.findIndex((f) => normalizeStationName(f.stazione) === lastNorm);
   if (exactIdx !== -1) return exactIdx;
 
-  return fermate.findIndex((f) => {
-    const st = normalizeStationName(f.stazione);
-    return st && (st.includes(lastNorm) || lastNorm.includes(st));
-  });
+  return fermate.findIndex((f) => stationsMatch(f.stazione, rawLastName));
 }
 
 function buildFermate(rawFermate, refDate, data) {
@@ -227,12 +350,10 @@ function buildFermate(rawFermate, refDate, data) {
 
 function findStationIdx(fermate, targetNorm) {
   if (!targetNorm) return -1;
-  const exact = fermate.findIndex((f) => normalizeStationName(f.stazione) === targetNorm);
+  const normTarget = normalizeStationName(targetNorm);
+  const exact = fermate.findIndex((f) => normalizeStationName(f.stazione) === normTarget);
   if (exact !== -1) return exact;
-  return fermate.findIndex((f) => {
-    const st = normalizeStationName(f.stazione);
-    return st && (st.includes(targetNorm) || targetNorm.includes(st));
-  });
+  return fermate.findIndex((f) => stationsMatch(f.stazione, normTarget));
 }
 
 function estimateStopPassageMs(stop, ritardoMin, refDate) {
@@ -256,19 +377,21 @@ app.get('/api/stazioni/:query', async (req, res) => {
   const q = req.params.query.trim();
   if (q.length < 2) return res.json([]);
   try {
-    const r = await vtFetch(`${VT_BASE}/autocompletaStazione/${encodeURIComponent(q)}`);
-    if (!r.ok) return res.status(502).json({ error: 'ViaggiaTreno stazioni non disponibile.' });
-    const txt = await r.text();
-    const items = txt
-      .trim()
-      .split('\n')
-      .filter(Boolean)
-      .map((line) => {
-        const [nome, codice] = line.split('|');
-        return { nome: (nome || '').trim(), codice: (codice || '').trim() };
-      })
-      .filter((x) => x.nome && x.codice);
-    res.json(items.slice(0, 8));
+    const queries = buildSearchQueries(q);
+    const byCode = new Map();
+
+    for (const candidateQ of queries) {
+      const items = await queryAutocompleteCandidates(candidateQ);
+      for (const it of items) {
+        if (!byCode.has(it.codice)) byCode.set(it.codice, it);
+      }
+      if (byCode.size >= 8 && candidateQ === queries[0]) break;
+    }
+
+    const merged = Array.from(byCode.values()).sort(
+      (a, b) => scoreStationCandidate(q, b.nome) - scoreStationCandidate(q, a.nome)
+    );
+    res.json(merged.slice(0, 8));
   } catch (err) {
     console.error('stazioni:', err.message);
     res.status(500).json({ error: 'Errore ricerca stazioni.' });
@@ -286,8 +409,8 @@ app.get('/api/soluzioni', async (req, res) => {
   const daLabel = cleanStationLabel(daNomeRaw, cleanStationLabel(daRaw, daRaw));
 
   try {
-    const codDa = await resolveStationCode(daRaw);
-    if (!codDa) {
+    const candidateCodes = await collectCandidateStationCodes([daRaw, daNomeRaw], 5);
+    if (candidateCodes.length === 0) {
       return res.status(404).json({ error: `Stazione di partenza non trovata: ${daLabel}` });
     }
 
@@ -300,16 +423,29 @@ app.get('/api/soluzioni', async (req, res) => {
     const pad = (n) => String(n).padStart(2, '0');
     const nowVt = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}:00`;
 
-    let depRes = await vtFetch(`${VT_BASE}/partenze/${encodeURIComponent(codDa)}/${encodeURIComponent(nowVt)}`);
-    if (!depRes.ok) {
-      const vtDate = encodeURIComponent(now.toUTCString().replace('GMT', `GMT${formatRomeOffset(now)}`));
-      depRes = await vtFetch(`${VT_BASE}/partenze/${encodeURIComponent(codDa)}/${vtDate}`);
-    }
-    if (!depRes.ok) {
-      return res.status(502).json({ error: `ViaggiaTreno /partenze ha risposto ${depRes.status}.` });
+    let depList = [];
+    let usedDepRes = false;
+
+    for (const code of candidateCodes) {
+      let depRes = await vtFetch(`${VT_BASE}/partenze/${encodeURIComponent(code)}/${encodeURIComponent(nowVt)}`);
+      if (!depRes.ok) {
+        const vtDate = encodeURIComponent(now.toUTCString().replace('GMT', `GMT${formatRomeOffset(now)}`));
+        depRes = await vtFetch(`${VT_BASE}/partenze/${encodeURIComponent(code)}/${vtDate}`);
+      }
+      if (!depRes.ok) continue;
+
+      const list = await depRes.json().catch(() => []);
+      usedDepRes = true;
+      if (Array.isArray(list) && list.length > 0) {
+        depList = list;
+        break;
+      }
     }
 
-    const depList = await depRes.json().catch(() => []);
+    if (!usedDepRes) {
+      return res.status(502).json({ error: 'ViaggiaTreno /partenze non disponibile.' });
+    }
+
     const fromNorm = normalizeStationName(daLabel);
     const targetNorm = normalizeStationName(aRaw);
     const rawList = (Array.isArray(depList) ? depList : []).slice(0, 80);
@@ -323,8 +459,7 @@ app.get('/api/soluzioni', async (req, res) => {
         return null;
       }
 
-      const dest = normalizeStationName(t.destinazione);
-      const destMatches = dest.includes(targetNorm);
+      const destMatches = stationsMatch(t.destinazione, aRaw);
 
       let andamento = null;
       if (t.numeroTreno) {
@@ -349,9 +484,12 @@ app.get('/api/soluzioni', async (req, res) => {
       let sortMs = depEstMs ?? depProgMs ?? Number.MAX_SAFE_INTEGER;
 
       if (fermate.length > 0) {
-        const idxDa = /^S\d+$/i.test(fromNorm)
+        let idxDa = /^S\d+$/i.test(fromNorm)
           ? fermate.findIndex((f) => String(f.id || '').toUpperCase() === fromNorm)
           : findStationIdx(fermate, fromNorm);
+        if (idxDa === -1) {
+          idxDa = fermate.findIndex((f) => stationsMatch(f.stazione, daLabel) || stationsMatch(f.stazione, daRaw));
+        }
         const idxA = findStationIdx(fermate, targetNorm);
 
         if (idxA !== -1 && (idxDa === -1 || idxDa < idxA)) {
@@ -403,8 +541,7 @@ app.get('/api/soluzioni', async (req, res) => {
       for (const t of rawList) {
         const num = String(t.numeroTreno || '');
         if (!num || seen.has(num)) continue;
-        const dest = normalizeStationName(t.destinazione);
-        if (dest.includes(targetNorm)) {
+        if (stationsMatch(t.destinazione, aRaw)) {
           seen.add(num);
           extras.push({
             numero: num,
